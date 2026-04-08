@@ -40,11 +40,9 @@ const generateOrders = (count = 60) => {
 const generateSettlementsWithDiscrepancies = (orders) => {
   const batchId = uuidv4();
   const settlements = [];
+  const usedAwbs = new Set();
 
   orders.forEach((order, index) => {
-    // Select random discrepancy scenarios for demo
-    const discrepancyType = Math.floor(Math.random() * 10);
-
     let settlement = {
       awbNumber: order.awbNumber,
       batchId,
@@ -54,26 +52,96 @@ const generateSettlementsWithDiscrepancies = (orders) => {
       rtoCharge: order.orderStatus === 'RTO' ? Math.floor(Math.random() * 150) + 50 : 0,
       codHandlingFee: order.codAmount > 0 ? order.codAmount * 0.02 : 0,
       settlementDate: new Date(),
-      status: 'PENDING_REVIEW'
+      status: 'PENDING_REVIEW',
+      discrepancies: []
     };
 
-    // Introduce intentional discrepancies
-    if (discrepancyType === 0 && order.codAmount > 0) {
-      // COD short remittance
-      settlement.settledCodAmount = order.codAmount * 0.95;
-      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: COD short remittance`);
-    } else if (discrepancyType === 1) {
-      // Weight dispute - charge 15% more
-      settlement.chargedWeight = order.declaredWeight * 1.15;
-      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: Weight dispute`);
-    } else if (discrepancyType === 2 && order.orderStatus === 'DELIVERED') {
-      // Phantom RTO charge on delivered order
-      settlement.rtoCharge = 150;
-      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: Phantom RTO charge`);
-    } else if (discrepancyType === 3 && index < 5) {
-      // Simulate an old order (overdue remittance)
-      settlement.settlementDate = null;
-      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: Overdue remittance`);
+    // Distribute discrepancies intentionally (60 orders = ~30% discrepancy rate)
+    const discrepancyChance = Math.random();
+
+    // 1. COD SHORT-REMITTANCE (~12 cases, index 0-11)
+    if (index >= 0 && index < 12 && order.codAmount > 0) {
+      const shortAmount = order.codAmount * (0.90 + Math.random() * 0.08); // 90-98% settled
+      const variance = order.codAmount - shortAmount;
+      settlement.settledCodAmount = shortAmount;
+      settlement.discrepancies.push('COD_SHORT_REMITTANCE');
+      settlement.discrepancyDetails = {
+        codShortRemittance: {
+          expected: order.codAmount,
+          actual: shortAmount,
+          variance: variance
+        }
+      };
+      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: COD short remittance (₹${variance.toFixed(2)} short)`);
+    }
+    // 2. WEIGHT DISPUTE (~12 cases, index 12-23)
+    else if (index >= 12 && index < 24) {
+      const extraWeight = order.declaredWeight * (1.10 + Math.random() * 0.20); // 10-30% extra
+      const weightVariance = extraWeight - order.declaredWeight;
+      settlement.chargedWeight = extraWeight;
+      settlement.discrepancies.push('WEIGHT_DISPUTE');
+      settlement.discrepancyDetails = {
+        weightDispute: {
+          declared: order.declaredWeight,
+          charged: extraWeight,
+          variance: weightVariance,
+          costImpact: weightVariance * 50 // ₹50 per kg
+        }
+      };
+      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: Weight dispute (declared: ${order.declaredWeight}kg, charged: ${extraWeight.toFixed(2)}kg, cost: ₹${(weightVariance * 50).toFixed(2)})`);
+    }
+    // 3. PHANTOM RTO CHARGE (~8 cases, index 24-31)
+    else if (index >= 24 && index < 32 && order.orderStatus === 'DELIVERED') {
+      const rtoAmount = Math.floor(Math.random() * 200) + 100; // Fake RTO charge on delivered
+      settlement.rtoCharge = rtoAmount;
+      settlement.discrepancies.push('PHANTOM_RTO_CHARGE');
+      settlement.discrepancyDetails = {
+        phantomRtoCharge: {
+          orderStatus: order.orderStatus,
+          rtoCharge: rtoAmount,
+          issue: 'RTO charged on DELIVERED order'
+        }
+      };
+      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: Phantom RTO charge (₹${rtoAmount} charged on DELIVERED order)`);
+    }
+    // 4. OVERDUE REMITTANCE (~8 cases, index 32-39)
+    else if (index >= 32 && index < 40) {
+      const daysOverdue = Math.floor(Math.random() * 15) + 20; // 20-35 days old
+      settlement.settlementDate = new Date(Date.now() - daysOverdue * 24 * 60 * 60 * 1000);
+      settlement.discrepancies.push('OVERDUE_REMITTANCE');
+      settlement.discrepancyDetails = {
+        overdueRemittance: {
+          settlementDate: settlement.settlementDate,
+          daysOverdue: daysOverdue,
+          costImpact: daysOverdue * 100 // ₹100 per day
+        }
+      };
+      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: Overdue remittance (${daysOverdue} days old, cost impact: ₹${daysOverdue * 100})`);
+    }
+    // 5. DUPLICATE SETTLEMENT (~2 cases, index 40-41)
+    else if (index >= 40 && index < 42) {
+      const duplicateAwb = orders[index - 1].awbNumber;
+      settlement.awbNumber = duplicateAwb; // Use previous AWB
+      settlement.discrepancies.push('DUPLICATE_SETTLEMENT');
+      settlement.discrepancyDetails = {
+        duplicateSettlement: {
+          awbNumber: duplicateAwb,
+          issue: 'Duplicate AWB in batch'
+        }
+      };
+      console.log(`[DISCREPANCY] AWB ${duplicateAwb}: Duplicate settlement (appears twice in batch)`);
+    }
+    // 6. CLEAN SETTLEMENTS (rest, index 42-59)
+    else {
+      settlement.status = 'MATCHED';
+      settlement.discrepancies = [];
+      settlement.discrepancyDetails = {};
+      console.log(`[CLEAN] AWB ${order.awbNumber}: No discrepancy`);
+    }
+
+    // Set discrepancy status based on whether discrepancies exist
+    if (settlement.discrepancies.length > 0) {
+      settlement.status = 'DISCREPANCY';
     }
 
     settlements.push(settlement);

@@ -74,9 +74,6 @@ services:
       - backend
     networks:
       - courier-network
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
 
 volumes:
   mongo_data:
