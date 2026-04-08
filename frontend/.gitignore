@@ -1,0 +1,14 @@
+node_modules/
+npm-debug.log
+.env.local
+.env.*.local
+dist/
+build/
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+.env
+.env.example
