@@ -27,6 +27,14 @@ app.get('/health', (req, res) => {
   res.json({ status: 'healthy', timestamp: new Date() });
 });
 
+// Local mock webhook for development/testing without external rate limits.
+app.post('/api/mock-webhook', (req, res) => {
+  res.json({
+    id: `mock-${Date.now()}`,
+    received: true
+  });
+});
+
 // Initialize database and services
 const initializeApp = async () => {
   try {

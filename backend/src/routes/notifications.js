@@ -4,6 +4,31 @@ const Notification = require('../models/Notification');
 const router = express.Router();
 
 /**
+ * GET /api/notifications/stats/summary
+ * Get notification summary stats
+ * MUST be before /:id route to avoid route collision
+ */
+router.get('/stats/summary', async (req, res) => {
+  try {
+    const total = await Notification.countDocuments();
+    const sent = await Notification.countDocuments({ status: 'SENT' });
+    const failed = await Notification.countDocuments({ status: { $in: ['FAILED', 'DEAD_LETTER'] } });
+    const retrying = await Notification.countDocuments({ status: 'RETRYING' });
+    const pending = await Notification.countDocuments({ status: 'PENDING' });
+
+    res.json({
+      total,
+      sent,
+      failed,
+      retrying,
+      pending
+    });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+/**
  * GET /api/notifications
  * Get notification logs with filtering
  */
@@ -56,6 +81,7 @@ router.get('/', async (req, res) => {
 /**
  * GET /api/notifications/:id
  * Get notification detail
+ * Must be AFTER specific routes like /stats/summary
  */
 router.get('/:id', async (req, res) => {
   try {
@@ -64,30 +90,6 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Notification not found' });
     }
     res.json(notification);
-  } catch (error) {
-    res.status(400).json({ error: error.message });
-  }
-});
-
-/**
- * GET /api/notifications/stats/summary
- * Get notification summary stats
- */
-router.get('/stats/summary', async (req, res) => {
-  try {
-    const total = await Notification.countDocuments();
-    const sent = await Notification.countDocuments({ status: 'SENT' });
-    const failed = await Notification.countDocuments({ status: { $in: ['FAILED', 'DEAD_LETTER'] } });
-    const retrying = await Notification.countDocuments({ status: 'RETRYING' });
-    const pending = await Notification.countDocuments({ status: 'PENDING' });
-
-    res.json({
-      total,
-      sent,
-      failed,
-      retrying,
-      pending
-    });
   } catch (error) {
     res.status(400).json({ error: error.message });
   }

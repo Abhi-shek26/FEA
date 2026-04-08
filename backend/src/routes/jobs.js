@@ -10,7 +10,7 @@ const router = express.Router();
  */
 router.post('/reconcile', async (req, res) => {
   try {
-    const { batchId } = req.body;
+    const { batchId } = req.body || {};
 
     const job = await reconciliationService.runReconciliation(batchId);
 

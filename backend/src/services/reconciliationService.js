@@ -50,13 +50,13 @@ class ReconciliationService {
       };
     }
 
-    // Rule 4: Overdue Remittance
-    if (order.deliveryDate) {
-      const daysOverdue = Math.floor((Date.now() - new Date(order.deliveryDate)) / (1000 * 60 * 60 * 24));
-      if (daysOverdue > OVERDUE_DAYS && !settlement.settlementDate) {
+    // Rule 4: Overdue Remittance (settlement older than 14 days)
+    if (settlement.settlementDate) {
+      const daysOverdue = Math.floor((Date.now() - new Date(settlement.settlementDate)) / (1000 * 60 * 60 * 24));
+      if (daysOverdue > OVERDUE_DAYS) {
         discrepancies.push('OVERDUE_REMITTANCE');
         discrepancyDetails.overdueRemittance = {
-          deliveryDate: order.deliveryDate,
+          settlementDate: settlement.settlementDate,
           daysOverdue: daysOverdue,
           tolerance: OVERDUE_DAYS
         };

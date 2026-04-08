@@ -2,6 +2,8 @@
 
 CleverBooks Settlement System ingests courier settlement data, automatically reconciles it against actual orders, detects discrepancies (COD shortfalls, weight disputes, phantom charges, etc.), and sends notifications to merchants via an external API. The system uses a clean architecture with message queuing for scalability and reliability.
 
+## Loom Video Link: [LOOM](https://www.loom.com/share/30aa826c17b84c42a8a333c38020dcee)
+
 ## 🏗️ Architecture
 
 ### Technology Stack
@@ -76,7 +78,7 @@ The system implements all 5 required rules:
 # Clone/navigate to project
 cd FEA
 
-# Set webhook URL (optional, defaults to public webhook.site)
+# Set webhook URL (optional). By default, backend uses local /api/mock-webhook
 export WEBHOOK_URL="https://webhook.site/your-unique-token"
 
 # Start all services
@@ -84,6 +86,9 @@ docker-compose up -d
 
 # Seed database with test data
 docker exec courier-backend npm run seed
+
+# (Optional) Seed only without reconciliation
+docker exec courier-backend npm run seed:only
 
 # Access UI
 open http://localhost:3000
@@ -136,6 +141,12 @@ Manually trigger or automatically scheduled (2:00 AM IST):
 
 ```bash
 curl -X POST http://localhost:5000/api/jobs/reconcile
+```
+
+PowerShell (Windows):
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/jobs/reconcile
 ```
 
 **What happens**:
@@ -235,9 +246,14 @@ Generate 60 test orders + 1 settlement batch with intentional discrepancies:
 # Docker
 docker exec courier-backend npm run seed
 
+# Seed without running reconciliation
+docker exec courier-backend npm run seed:only
+
 # Local
 npm run seed
 ```
+
+By default, `npm run seed` now runs reconciliation automatically so dashboard metrics update immediately.
 
 **Generated discrepancies**:
 - 10% COD short-remittance

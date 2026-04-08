@@ -4,13 +4,17 @@ const notificationService = require('../services/notificationService');
 
 class NotificationWorker {
 
+  constructor() {
+    this.concurrency = parseInt(process.env.NOTIFICATION_WORKER_CONCURRENCY || '2', 10);
+  }
+
   /**
    * Initialize the worker and start processing queue
    */
   async start() {
     console.log('Starting notification worker...');
 
-    notificationQueue.process(10, async (job) => {
+    notificationQueue.process(this.concurrency, async (job) => {
       return this.processNotification(job);
     });
 
@@ -92,7 +96,11 @@ class NotificationWorker {
         console.log(`Notification moved to dead letter: ${awbNumber}`);
       } else {
         notification.status = 'RETRYING';
-        notification.nextRetryAt = notificationService.getNextRetryTime(notification.deliveryAttempts);
+        if (error.statusCode === 429 && error.retryAfterMs) {
+          notification.nextRetryAt = new Date(Date.now() + error.retryAfterMs);
+        } else {
+          notification.nextRetryAt = notificationService.getNextRetryTime(notification.deliveryAttempts);
+        }
       }
 
       await notification.save();
@@ -136,7 +144,11 @@ class NotificationWorker {
           notification.status = 'DEAD_LETTER';
           console.log(`Notification moved to dead letter after retries: ${notification.awbNumber}`);
         } else {
-          notification.nextRetryAt = notificationService.getNextRetryTime(notification.deliveryAttempts);
+          if (error.statusCode === 429 && error.retryAfterMs) {
+            notification.nextRetryAt = new Date(Date.now() + error.retryAfterMs);
+          } else {
+            notification.nextRetryAt = notificationService.getNextRetryTime(notification.deliveryAttempts);
+          }
         }
         await notification.save();
       }

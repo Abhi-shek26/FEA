@@ -2,7 +2,11 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const Order = require('../src/models/Order');
 const Settlement = require('../src/models/Settlement');
+const Notification = require('../src/models/Notification');
+const Job = require('../src/models/Job');
 const { v4: uuidv4 } = require('uuid');
+
+const shouldAutoReconcile = process.argv.includes('--reconcile');
 
 const connectDB = async () => {
   try {
@@ -62,88 +66,39 @@ const generateSettlementsWithDiscrepancies = (orders) => {
     // 1. COD SHORT-REMITTANCE (~12 cases, index 0-11)
     if (index >= 0 && index < 12 && order.codAmount > 0) {
       const shortAmount = order.codAmount * (0.90 + Math.random() * 0.08); // 90-98% settled
-      const variance = order.codAmount - shortAmount;
       settlement.settledCodAmount = shortAmount;
-      settlement.discrepancies.push('COD_SHORT_REMITTANCE');
-      settlement.discrepancyDetails = {
-        codShortRemittance: {
-          expected: order.codAmount,
-          actual: shortAmount,
-          variance: variance
-        }
-      };
-      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: COD short remittance (₹${variance.toFixed(2)} short)`);
+      console.log(`[SEED] AWB ${order.awbNumber}: COD short remittance setup (will be detected)`);
     }
     // 2. WEIGHT DISPUTE (~12 cases, index 12-23)
     else if (index >= 12 && index < 24) {
       const extraWeight = order.declaredWeight * (1.10 + Math.random() * 0.20); // 10-30% extra
-      const weightVariance = extraWeight - order.declaredWeight;
       settlement.chargedWeight = extraWeight;
-      settlement.discrepancies.push('WEIGHT_DISPUTE');
-      settlement.discrepancyDetails = {
-        weightDispute: {
-          declared: order.declaredWeight,
-          charged: extraWeight,
-          variance: weightVariance,
-          costImpact: weightVariance * 50 // ₹50 per kg
-        }
-      };
-      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: Weight dispute (declared: ${order.declaredWeight}kg, charged: ${extraWeight.toFixed(2)}kg, cost: ₹${(weightVariance * 50).toFixed(2)})`);
+      console.log(`[SEED] AWB ${order.awbNumber}: Weight dispute setup (will be detected)`);
     }
     // 3. PHANTOM RTO CHARGE (~8 cases, index 24-31)
     else if (index >= 24 && index < 32 && order.orderStatus === 'DELIVERED') {
-      const rtoAmount = Math.floor(Math.random() * 200) + 100; // Fake RTO charge on delivered
+      const rtoAmount = Math.floor(Math.random() * 200) + 100;
       settlement.rtoCharge = rtoAmount;
-      settlement.discrepancies.push('PHANTOM_RTO_CHARGE');
-      settlement.discrepancyDetails = {
-        phantomRtoCharge: {
-          orderStatus: order.orderStatus,
-          rtoCharge: rtoAmount,
-          issue: 'RTO charged on DELIVERED order'
-        }
-      };
-      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: Phantom RTO charge (₹${rtoAmount} charged on DELIVERED order)`);
+      console.log(`[SEED] AWB ${order.awbNumber}: Phantom RTO setup (will be detected)`);
     }
     // 4. OVERDUE REMITTANCE (~8 cases, index 32-39)
     else if (index >= 32 && index < 40) {
       const daysOverdue = Math.floor(Math.random() * 15) + 20; // 20-35 days old
       settlement.settlementDate = new Date(Date.now() - daysOverdue * 24 * 60 * 60 * 1000);
-      settlement.discrepancies.push('OVERDUE_REMITTANCE');
-      settlement.discrepancyDetails = {
-        overdueRemittance: {
-          settlementDate: settlement.settlementDate,
-          daysOverdue: daysOverdue,
-          costImpact: daysOverdue * 100 // ₹100 per day
-        }
-      };
-      console.log(`[DISCREPANCY] AWB ${order.awbNumber}: Overdue remittance (${daysOverdue} days old, cost impact: ₹${daysOverdue * 100})`);
+      console.log(`[SEED] AWB ${order.awbNumber}: Overdue remittance setup (will be detected)`);
     }
     // 5. DUPLICATE SETTLEMENT (~2 cases, index 40-41)
     else if (index >= 40 && index < 42) {
       const duplicateAwb = orders[index - 1].awbNumber;
-      settlement.awbNumber = duplicateAwb; // Use previous AWB
-      settlement.discrepancies.push('DUPLICATE_SETTLEMENT');
-      settlement.discrepancyDetails = {
-        duplicateSettlement: {
-          awbNumber: duplicateAwb,
-          issue: 'Duplicate AWB in batch'
-        }
-      };
-      console.log(`[DISCREPANCY] AWB ${duplicateAwb}: Duplicate settlement (appears twice in batch)`);
+      settlement.awbNumber = duplicateAwb;
+      console.log(`[SEED] AWB ${duplicateAwb}: Duplicate settlement setup (will be detected)`);
     }
     // 6. CLEAN SETTLEMENTS (rest, index 42-59)
     else {
-      settlement.status = 'MATCHED';
-      settlement.discrepancies = [];
-      settlement.discrepancyDetails = {};
-      console.log(`[CLEAN] AWB ${order.awbNumber}: No discrepancy`);
+      console.log(`[SEED] AWB ${order.awbNumber}: Clean settlement`);
     }
 
-    // Set discrepancy status based on whether discrepancies exist
-    if (settlement.discrepancies.length > 0) {
-      settlement.status = 'DISCREPANCY';
-    }
-
+    // Keep status as PENDING_REVIEW for all - let reconciliation service detect discrepancies
     settlements.push(settlement);
   });
 
@@ -158,6 +113,8 @@ const seedDatabase = async () => {
     console.log('Clearing existing data...');
     await Order.deleteMany({});
     await Settlement.deleteMany({});
+    await Notification.deleteMany({});
+    await Job.deleteMany({});
 
     // Generate and insert orders
     console.log('Generating 60 mock orders...');
@@ -186,8 +143,20 @@ const seedDatabase = async () => {
     });
 
     console.log('\n✓ Seed data generated successfully!');
-    console.log('\nNext: Run POST /api/settlements/upload with settlements data');
-    console.log('       Then POST /api/jobs/reconcile to detect discrepancies');
+
+    if (shouldAutoReconcile) {
+      console.log('\nRunning reconciliation after seed...');
+      const reconciliationService = require('../src/services/reconciliationService');
+      const job = await reconciliationService.runReconciliation();
+      console.log('✓ Reconciliation completed after seed');
+      console.log(`  Records Processed: ${job.recordsProcessed}`);
+      console.log(`  Discrepancies Found: ${job.discrepanciesFound}`);
+      console.log(`  Matched: ${job.matchedCount}`);
+      console.log(`  Pending: ${job.pendingCount}`);
+    } else {
+      console.log('\nNext: Run POST /api/settlements/upload with settlements data');
+      console.log('       Then POST /api/jobs/reconcile to detect discrepancies');
+    }
 
   } catch (error) {
     console.error('Seeding error:', error);

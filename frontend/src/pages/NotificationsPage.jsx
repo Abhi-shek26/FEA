@@ -66,7 +66,7 @@ function NotificationsPage() {
         <div className="stats-grid">
           <div className="stat-card">
             <h3>Total</h3>
-            <div className="value">{stats.SENT || 0 + stats.FAILED || 0 + stats.RETRYING || 0 + stats.PENDING || 0}</div>
+            <div className="value">{(stats.SENT || 0) + (stats.FAILED || 0) + (stats.RETRYING || 0) + (stats.PENDING || 0) + (stats.DEAD_LETTER || 0)}</div>
           </div>
           <div className="stat-card">
             <h3>Successfully Sent</h3>

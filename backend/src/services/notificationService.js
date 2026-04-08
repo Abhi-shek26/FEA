@@ -7,7 +7,7 @@ class NotificationService {
    * Send notification to webhook.site or external API
    */
   async sendNotification(notificationData) {
-    const webhookUrl = process.env.WEBHOOK_URL || 'https://webhook.site/unique-id';
+    const webhookUrl = process.env.WEBHOOK_URL || `http://127.0.0.1:${process.env.PORT || 5000}/api/mock-webhook`;
 
     const payload = {
       merchantId: notificationData.merchantId,
@@ -35,7 +35,13 @@ class NotificationService {
         statusCode: response.status
       };
     } catch (error) {
-      throw new Error(`Webhook delivery failed: ${error.message}`);
+      const retryAfterHeader = error.response?.headers?.['retry-after'];
+      const retryAfterSeconds = Number.parseInt(retryAfterHeader, 10);
+
+      const wrappedError = new Error(`Webhook delivery failed: ${error.message}`);
+      wrappedError.statusCode = error.response?.status || null;
+      wrappedError.retryAfterMs = Number.isFinite(retryAfterSeconds) ? retryAfterSeconds * 1000 : null;
+      throw wrappedError;
     }
   }
 
